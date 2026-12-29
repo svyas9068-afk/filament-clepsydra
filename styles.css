@@ -510,6 +510,61 @@ canvas {
   touch-action: none;
 }
 
+.telemetry-bar {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.telemetry-cell {
+  padding: 8px 10px;
+  border: 1px solid rgba(201, 148, 76, 0.28);
+  border-top-color: rgba(255, 211, 138, 0.36);
+  border-radius: 7px;
+  background: linear-gradient(180deg, rgba(18, 21, 26, 0.92), rgba(10, 11, 14, 0.94));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 176, 0.08),
+    0 6px 18px rgba(0, 0, 0, 0.36);
+}
+
+.telemetry-cell span {
+  display: block;
+  color: #9e9280;
+  font-size: 0.54rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.telemetry-cell strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  color: #ffe3b0;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.phase-tag i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  background: #ff4733;
+  box-shadow: 0 0 8px #ff4733;
+}
+
+@media (max-width: 760px) {
+  .telemetry-bar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 footer {
   min-height: 50px;
   display: flex;
@@ -541,7 +596,62 @@ kbd {
     display: flex;
   }
 
-  footer {
+  .telemetry-bar {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.telemetry-cell {
+  padding: 8px 10px;
+  border: 1px solid rgba(201, 148, 76, 0.28);
+  border-top-color: rgba(255, 211, 138, 0.36);
+  border-radius: 7px;
+  background: linear-gradient(180deg, rgba(18, 21, 26, 0.92), rgba(10, 11, 14, 0.94));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 176, 0.08),
+    0 6px 18px rgba(0, 0, 0, 0.36);
+}
+
+.telemetry-cell span {
+  display: block;
+  color: #9e9280;
+  font-size: 0.54rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.telemetry-cell strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  color: #ffe3b0;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.phase-tag i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  background: #ff4733;
+  box-shadow: 0 0 8px #ff4733;
+}
+
+@media (max-width: 760px) {
+  .telemetry-bar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+footer {
     display: none;
   }
 }

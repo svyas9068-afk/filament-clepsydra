@@ -8,6 +8,13 @@ const healthElement = document.getElementById("healthDisplay");
 const clepsydraFillElement = document.getElementById("clepsydraFill");
 const clepsydraPercentElement = document.getElementById("clepsydraPercent");
 const clepsydraStatusElement = document.getElementById("clepsydraStatus");
+const uiPlayerStatusElement = document.getElementById("uiPlayerStatus");
+const uiLevelElement = document.getElementById("uiLevel");
+const uiWaterPctElement = document.getElementById("uiWaterPct");
+const uiTargetLevelElement = document.getElementById("uiTargetLevel");
+const uiBarrierPhaseElement = document.getElementById("uiBarrierPhase");
+const uiBarrierDotElement = document.getElementById("uiBarrierDot");
+const uiTimerElement = document.getElementById("uiTimer");
 const chamberStatusElement = document.getElementById("chamberStatus");
 const lampIndicator = document.querySelector(".lamp-indicator");
 const overlay = document.getElementById("overlay");
@@ -2938,6 +2945,44 @@ function drawAnodes() {
   }
 }
 
+function updateTelemetryUI() {
+  if (uiPlayerStatusElement) {
+    const label =
+      state === "playing"
+        ? player.invulnTimer > 0.6
+          ? "DAMAGED"
+          : player.animState.toUpperCase()
+        : state === "paused"
+          ? "PAUSED"
+          : state === "gameover"
+            ? "OFFLINE"
+            : "STANDBY";
+    uiPlayerStatusElement.textContent = label;
+  }
+  if (uiLevelElement) {
+    uiLevelElement.textContent = `LVL ${String(calibrationRounds + 1).padStart(2, "0")}`;
+  }
+  if (uiWaterPctElement) {
+    uiWaterPctElement.textContent = `α ${Math.round(clepsydra.displayLevel)}% · β ${Math.round(clepsydraBeta.displayLevel)}%`;
+  }
+  if (uiTargetLevelElement) {
+    uiTargetLevelElement.textContent = "50% / 75%";
+  }
+  if (uiBarrierPhaseElement && uiBarrierDotElement) {
+    const active = barriers.filter((b) => b.active);
+    const label = active.length ? active.map((b) => b.label).join("+") : "IDLE";
+    const color = active.length ? active[0].color : "#8b94b8";
+    uiBarrierPhaseElement.lastChild.textContent = label;
+    uiBarrierDotElement.style.background = color;
+    uiBarrierDotElement.style.boxShadow = `0 0 8px ${color}`;
+  }
+  if (uiTimerElement) {
+    const mins = Math.floor(elapsed / 60);
+    const secs = Math.floor(elapsed % 60);
+    uiTimerElement.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+}
+
 function draw() {
   ctx.save();
   if (shakeTime > 0) {
@@ -3017,6 +3062,7 @@ function loop(time) {
   }
 
   draw();
+  updateTelemetryUI();
   animationId = requestAnimationFrame(loop);
 }
 
