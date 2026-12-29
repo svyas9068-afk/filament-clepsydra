@@ -33,6 +33,7 @@ let particles = [];
 let sparks = [];
 let waterParticles = [];
 let playerVelocity = 0;
+let mouseTargetX = null;
 
 const player = { x: WIDTH / 2, y: HEIGHT - 72, width: 46, height: 46, speed: 420 };
 bestScoreElement.textContent = bestScore;
@@ -67,6 +68,7 @@ function resetGame() {
   particles = [];
   sparks = [];
   playerVelocity = 0;
+  mouseTargetX = null;
   keys.clear();
   player.x = WIDTH / 2;
   scoreElement.textContent = "0";
@@ -100,42 +102,45 @@ function togglePause() {
     lastTime = performance.now();
     animationId = requestAnimationFrame(gameLoop);
   }
+}
 
-  function completeLevel() {
-    state = "levelcomplete";
-    overlayLabel.textContent = "LEVEL 1 COMPLETE";
-    overlayTitle.textContent = "Sector Clear";
-    overlayText.textContent = `Score ${score}  //  Best ${bestScore}`;
-    startButton.textContent = "Start Level 2";
-    overlay.classList.remove("hidden");
-    playTone(660, 0.2, "triangle");
-  }
+function completeLevel() {
+  state = "levelcomplete";
+  mouseTargetX = null;
+  overlayLabel.textContent = "LEVEL 1 COMPLETE";
+  overlayTitle.textContent = "Sector Clear";
+  overlayText.textContent = `Score ${score}  //  Best ${bestScore}`;
+  startButton.textContent = "Start Level 2";
+  overlay.classList.remove("hidden");
+  playTone(660, 0.2, "triangle");
+}
 
-  function startNextLevel() {
-    level = 2;
-    elapsed = 0;
-    spawnTimer = 0;
-    coreTimer = 0.8;
-    obstacles = [];
-    cores = [];
-    particles = [];
-    sparks = [];
-    player.x = WIDTH / 2;
-    playerVelocity = 0;
-    keys.clear();
-    levelElement.textContent = "2 / 2";
-    targetElement.textContent = LEVEL_TARGETS[1];
-    state = "playing";
-    overlay.classList.add("hidden");
-    pauseButton.textContent = "Ⅱ";
-    lastTime = performance.now();
-    cancelAnimationFrame(animationId);
-    animationId = requestAnimationFrame(gameLoop);
-  }
+function startNextLevel() {
+  level = 2;
+  elapsed = 0;
+  spawnTimer = 0;
+  coreTimer = 0.8;
+  obstacles = [];
+  cores = [];
+  particles = [];
+  sparks = [];
+  mouseTargetX = null;
+  player.x = WIDTH / 2;
+  playerVelocity = 0;
+  keys.clear();
+  levelElement.textContent = "2 / 2";
+  targetElement.textContent = LEVEL_TARGETS[1];
+  state = "playing";
+  overlay.classList.add("hidden");
+  pauseButton.textContent = "Ⅱ";
+  lastTime = performance.now();
+  cancelAnimationFrame(animationId);
+  animationId = requestAnimationFrame(gameLoop);
 }
 
 function endGame() {
   state = "gameover";
+  mouseTargetX = null;
   if (score > bestScore) {
     bestScore = score;
     localStorage.setItem("neon-dodger-best", String(bestScore));
@@ -151,6 +156,7 @@ function endGame() {
 
 function winGame() {
   state = "victory";
+  mouseTargetX = null;
   if (score > bestScore) {
     bestScore = score;
     localStorage.setItem("neon-dodger-best", String(bestScore));
@@ -188,6 +194,7 @@ function spawnObstacle() {
   obstacles.push({
     x: Math.random() * (WIDTH - size),
     y: -size,
+    previousY: -size,
     width: size,
     height: size,
     speed: 170 + Math.random() * 150 + elapsed * 2,
@@ -309,7 +316,15 @@ function update(delta) {
   let direction = 0;
   if (keys.has("ArrowLeft") || keys.has("a")) direction -= 1;
   if (keys.has("ArrowRight") || keys.has("d")) direction += 1;
-  const targetVelocity = direction * player.speed;
+  let targetVelocity = direction * player.speed;
+  if (direction === 0 && mouseTargetX !== null) {
+    const distance = mouseTargetX - player.x;
+    if (Math.abs(distance) > 8) {
+      targetVelocity = Math.max(-player.speed, Math.min(player.speed, distance * 5));
+    } else {
+      targetVelocity = 0;
+    }
+  }
   playerVelocity += (targetVelocity - playerVelocity) * Math.min(1, delta * 12);
   const previousPlayerX = player.x;
   player.x += playerVelocity * delta;
@@ -343,7 +358,8 @@ function update(delta) {
   }
 
   for (const obstacle of obstacles) {
-    obstacle.y += obstacle.speed * delta;
+    obstacle.previousY = obstacle.y;
+    obstacle.y += obstacle.speed * (level === 2 ? 1.22 : 1) * delta;
     obstacle.rotation += obstacle.spin * delta;
   }
   for (const core of cores) {
@@ -374,9 +390,9 @@ function update(delta) {
   for (let i = obstacles.length - 1; i >= 0; i--) {
     const obstacle = obstacles[i];
     const box = { x: obstacle.x + obstacle.width * 0.12,
-                  y: obstacle.y + obstacle.height * 0.12,
+                  y: obstacle.previousY + obstacle.height * 0.12,
                   width: obstacle.width * 0.76,
-                  height: obstacle.height * 0.76 };
+                  height: (obstacle.y - obstacle.previousY) + obstacle.height * 0.76 };
     if (segmentIntersectsRect(previousPlayerX, player.y, player.x, player.y,
                               player.width * 0.34, box)) {
       createBurst(player.x, player.y, "#ff4fa3", 24);
@@ -576,9 +592,9 @@ function gameLoop(time) {
 
 window.addEventListener("keydown", event => {
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-  if (["ArrowLeft","ArrowRight","a","d","p","r","Enter"].includes(key)) event.preventDefault();
+  if (["ArrowLeft","ArrowRight","a","d","p","r","Enter","Escape"].includes(key)) event.preventDefault();
 
-  if (key === "p" && (state === "playing" || state === "paused")) {
+  if ((key === "p" || key === "Escape") && (state === "playing" || state === "paused")) {
     togglePause();
   } else if ((key === "r" || key === "Enter") && (state === "gameover" || state === "victory")) {
     startGame();
@@ -596,6 +612,21 @@ window.addEventListener("keydown", event => {
 window.addEventListener("keyup", event => {
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
   keys.delete(key);
+});
+
+function setMouseTarget(event) {
+  if (state !== "playing") return;
+  const rect = canvas.getBoundingClientRect();
+  const clientX = event.clientX;
+  mouseTargetX = ((clientX - rect.left) / rect.width) * WIDTH;
+  mouseTargetX = Math.max(player.width / 2 + 16,
+                          Math.min(WIDTH - player.width / 2 - 16, mouseTargetX));
+}
+
+canvas.addEventListener("pointermove", setMouseTarget);
+canvas.addEventListener("pointerdown", event => {
+  setMouseTarget(event);
+  if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
 });
 
 startButton.addEventListener("click", () => {
