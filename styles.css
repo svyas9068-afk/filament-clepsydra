@@ -397,10 +397,55 @@ canvas {
 }
 
 .panel p:not(.eyebrow) {
-  margin: 0 0 22px;
+  margin: 0 0 14px;
   color: #bfb5a5;
-  line-height: 1.55;
-  font-size: 0.9rem;
+  line-height: 1.5;
+  font-size: 0.86rem;
+}
+
+.instructions-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0 0 18px;
+  text-align: left;
+}
+
+.instruction-item {
+  padding: 8px 10px;
+  border: 1px solid rgba(201, 148, 76, 0.24);
+  border-radius: 6px;
+  background: rgba(12, 14, 18, 0.72);
+}
+
+.instruction-item strong {
+  display: block;
+  margin-bottom: 3px;
+  color: #ffd38a;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.instruction-item span {
+  display: block;
+  color: #c9c0b2;
+  font-size: 0.7rem;
+  line-height: 1.35;
+}
+
+.instruction-item b {
+  color: #6ff2e7;
+  font-weight: 700;
+}
+
+.instruction-item kbd {
+  min-width: 18px;
+  height: 18px;
+  font-size: 0.58rem;
+  border-bottom-width: 2px;
+  margin-right: 2px;
 }
 
 .panel button {
