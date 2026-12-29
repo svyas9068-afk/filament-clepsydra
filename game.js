@@ -137,6 +137,9 @@ function createGates() {
 gates = createGates();
 
 const clepsydra = {
+  id: "ALPHA",
+  x: 118,
+  y: 74,
   level: 72,
   displayLevel: 72,
   flowDir: -1,
@@ -152,6 +155,39 @@ const clepsydra = {
     speed: 0.16 + Math.random() * 0.22,
   })),
 };
+
+const clepsydraBeta = {
+  id: "BETA",
+  x: 842,
+  y: 74,
+  level: 34,
+  displayLevel: 34,
+  flowDir: 1,
+  slosh: 0.2,
+  targetFlash: 0,
+  lastZone: "nominal",
+  dropletTimer: 0.2,
+  droplets: [],
+  bubbles: Array.from({ length: 12 }, () => ({
+    x: Math.random(),
+    y: Math.random(),
+    r: 1 + Math.random() * 1.6,
+    speed: 0.16 + Math.random() * 0.22,
+  })),
+};
+
+let targets = [];
+let calibrationRounds = 0;
+
+function createTargets() {
+  return [
+    { x: 205, y: 214, r: 14, label: "A", vessel: "alpha", active: true, pulse: 0 },
+    { x: 480, y: 162, r: 15, label: "C", vessel: "both", active: true, pulse: 1.5 },
+    { x: 755, y: 214, r: 14, label: "B", vessel: "beta", active: true, pulse: 3.1 },
+  ];
+}
+
+targets = createTargets();
 
 function createPlatforms() {
   return [
@@ -607,6 +643,13 @@ function resetGame() {
   clepsydra.flowDir = -1;
   clepsydra.slosh = 0.25;
   clepsydra.droplets = [];
+  clepsydraBeta.level = 34;
+  clepsydraBeta.displayLevel = 34;
+  clepsydraBeta.flowDir = 1;
+  clepsydraBeta.slosh = 0.25;
+  clepsydraBeta.droplets = [];
+  targets = createTargets();
+  calibrationRounds = 0;
   player.x = WIDTH / 2;
   player.y = DECK_Y - player.feetOffset;
   player.vx = 0;
@@ -844,9 +887,65 @@ function updateAmbient(delta) {
   }
 
   updateClepsydra(delta);
+  updateSingleClepsydra(clepsydraBeta, delta, 1.1, Math.PI * 0.85, 5.2, 9.8);
   updateGates(delta);
   updateBarriers(delta);
   updateAnodes(delta);
+}
+
+function updateSingleClepsydra(vessel, delta, oscSpeed, phaseOffset, drainRate, fillRate) {
+  const prevLevel = vessel.level;
+  if (state === "playing") {
+    const rate = vessel.flowDir < 0 ? drainRate : fillRate;
+    vessel.level += vessel.flowDir * rate * delta;
+    if (vessel.level <= 8) {
+      vessel.level = 8;
+      vessel.flowDir = 1;
+      vessel.slosh = 1.0;
+    } else if (vessel.level >= 96 && vessel.flowDir > 0) {
+      vessel.level = 96;
+      vessel.flowDir = -1;
+      vessel.slosh = 0.7;
+    }
+  } else {
+    vessel.level = 54 + Math.sin(ambientTime * oscSpeed + phaseOffset) * 36;
+    vessel.flowDir = vessel.level >= prevLevel ? 1 : -1;
+  }
+
+  vessel.displayLevel += (vessel.level - vessel.displayLevel) * Math.min(1, delta * 5.5);
+  vessel.slosh = Math.max(0.18, vessel.slosh - delta * 0.85);
+
+  vessel.dropletTimer -= delta;
+  if (vessel.dropletTimer <= 0) {
+    vessel.droplets.push({ y: 0, vy: 55 });
+    vessel.dropletTimer = vessel.flowDir > 0 ? 0.24 : 0.62;
+  }
+  for (let i = vessel.droplets.length - 1; i >= 0; i--) {
+    const d = vessel.droplets[i];
+    d.vy += 260 * delta;
+    d.y += d.vy * delta;
+    const fillFrac = Math.max(0, Math.min(1, vessel.displayLevel / 100));
+    if (d.y >= (1 - fillFrac) * 102) {
+      vessel.droplets.splice(i, 1);
+      vessel.slosh = Math.min(1, vessel.slosh + 0.12);
+    }
+  }
+
+  for (const b of vessel.bubbles) {
+    b.y += b.speed * delta;
+    if (b.y > 1) {
+      b.y = 0;
+      b.x = Math.random();
+    }
+  }
+
+  const pct = Math.round(Math.max(0, Math.min(100, vessel.displayLevel)));
+  const zone = pct < 25 ? "low" : pct >= 70 && pct <= 85 ? "optimal" : pct > 85 ? "surge" : "nominal";
+  if (zone !== vessel.lastZone) {
+    if (zone === "optimal" || zone === "surge") vessel.targetFlash = 1.0;
+    vessel.lastZone = zone;
+  }
+  vessel.targetFlash = Math.max(0, vessel.targetFlash - delta * 1.8);
 }
 
 let anodes = [];
@@ -951,8 +1050,8 @@ function updateBarriers(delta) {
 }
 
 function updateGates(delta) {
-  const currentPct = clepsydra.displayLevel;
   for (const g of gates) {
+    const currentPct = g.targetPct === 75 ? clepsydraBeta.displayLevel : clepsydra.displayLevel;
     const matches = Math.abs(currentPct - g.targetPct) <= g.tolerance;
 
     if (matches) {
@@ -1353,6 +1452,38 @@ function updateGameplay(delta) {
     }
     if (obs.y > DECK_Y + obs.height) {
       obstacles.splice(i, 1);
+    }
+  }
+
+  // Check calibration target nodes across split lanes
+  for (const t of targets) {
+    t.pulse += delta * 4.5;
+    if (!t.active) continue;
+    const dx = player.x - t.x;
+    const dy = player.y - t.y;
+    if (dx * dx + dy * dy < (t.r + 22) ** 2) {
+      t.active = false;
+      score += 100;
+      scoreElement.textContent = score;
+      if (t.vessel === "alpha" || t.vessel === "both") {
+        clepsydra.level = Math.min(100, clepsydra.level + 18);
+        clepsydra.slosh = 1.0;
+      }
+      if (t.vessel === "beta" || t.vessel === "both") {
+        clepsydraBeta.level = Math.min(100, clepsydraBeta.level + 18);
+        clepsydraBeta.slosh = 1.0;
+      }
+      createBurst(t.x, t.y, "#6ff2e7", 18, 1.05);
+      playCollectSound();
+
+      if (targets.every((item) => !item.active)) {
+        calibrationRounds += 1;
+        score += 250;
+        scoreElement.textContent = score;
+        surgeBoost = 1.0;
+        targets = createTargets();
+        playPowerHum();
+      }
     }
   }
 
@@ -2355,13 +2486,13 @@ function drawPlatforms() {
   }
 }
 
-function drawClepsydra() {
-  const cx = 842;
-  const top = 74;
+function drawClepsydra(vessel = clepsydra) {
+  const cx = vessel.x;
+  const top = vessel.y;
   const w = 30;
   const h = 112;
   const half = w / 2;
-  const fillFrac = Math.max(0, Math.min(1, clepsydra.displayLevel / 100));
+  const fillFrac = Math.max(0, Math.min(1, vessel.displayLevel / 100));
   const isLow = fillFrac < 0.25;
   const pulse = 0.82 + 0.18 * Math.sin(ambientTime * (isLow ? 9 : 3.4));
   const liquidTop = top + (1 - fillFrac) * h;
@@ -2387,7 +2518,7 @@ function drawClepsydra() {
 
   // Falling droplets from top brass nozzle into the water surface
   ctx.fillStyle = isLow ? "#ff7d66" : "#ffd88a";
-  for (const d of clepsydra.droplets) {
+  for (const d of vessel.droplets) {
     ctx.beginPath();
     ctx.ellipse(cx, top + 6 + d.y, 2, 3.2, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -2395,7 +2526,7 @@ function drawClepsydra() {
 
   // Sloshing glowing liquid body
   if (fillFrac > 0.01) {
-    const waveAmp = 1.6 + clepsydra.slosh * 2.8;
+    const waveAmp = 1.6 + vessel.slosh * 2.8;
     const liqGrad = ctx.createLinearGradient(0, liquidTop, 0, top + h);
     if (isLow) {
       liqGrad.addColorStop(0, "#ffb899");
@@ -2419,7 +2550,7 @@ function drawClepsydra() {
 
     // Rising micro-bubbles
     ctx.fillStyle = "rgba(255, 250, 228, 0.55)";
-    for (const b of clepsydra.bubbles) {
+    for (const b of vessel.bubbles) {
       const by = top + h - b.y * (fillFrac * h);
       const bx = cx - half + 5 + b.x * (w - 10);
       ctx.beginPath();
@@ -2452,9 +2583,9 @@ function drawClepsydra() {
   }
 
   // Target-hit visual feedback pulse ring when entering OPTIMAL / SURGE
-  if (clepsydra.targetFlash > 0.02) {
-    const f = clepsydra.targetFlash;
-    ctx.strokeStyle = clepsydra.lastZone === "optimal"
+  if (vessel.targetFlash > 0.02) {
+    const f = vessel.targetFlash;
+    ctx.strokeStyle = vessel.lastZone === "optimal"
       ? `rgba(111, 242, 231, ${f * 0.85})`
       : `rgba(255, 238, 178, ${f * 0.85})`;
     ctx.lineWidth = 2;
@@ -2483,14 +2614,52 @@ function drawClepsydra() {
   // Live percentage, flow arrow & zone status beneath vessel
   ctx.font = "700 10px 'Segoe UI', sans-serif";
   ctx.textAlign = "center";
-  const zoneColor = clepsydra.lastZone === "low" ? "#ff826c" : clepsydra.lastZone === "optimal" ? "#6ff2e7" : clepsydra.lastZone === "surge" ? "#fff2c6" : "#ffe3b0";
+  const zoneColor = vessel.lastZone === "low" ? "#ff826c" : vessel.lastZone === "optimal" ? "#6ff2e7" : vessel.lastZone === "surge" ? "#fff2c6" : "#ffe3b0";
   ctx.fillStyle = zoneColor;
-  const arrow = clepsydra.flowDir > 0 ? "▲" : "▼";
-  ctx.fillText(`${Math.round(clepsydra.displayLevel)}% ${arrow}`, cx, top + h + 20);
+  const arrow = vessel.flowDir > 0 ? "▲" : "▼";
+  ctx.fillText(`${vessel.id} ${Math.round(vessel.displayLevel)}% ${arrow}`, cx, top + h + 20);
   ctx.font = "700 8px 'Segoe UI', sans-serif";
-  ctx.fillText(clepsydra.lastZone.toUpperCase(), cx, top + h + 31);
+  ctx.fillText(vessel.lastZone.toUpperCase(), cx, top + h + 31);
 
   ctx.restore();
+}
+
+function drawTargets() {
+  for (const t of targets) {
+    ctx.save();
+    ctx.translate(t.x, t.y);
+    const s = t.active ? 1 + Math.sin(t.pulse) * 0.08 : 0.85;
+    ctx.scale(s, s);
+
+    // Outer glow halo
+    if (t.active) {
+      const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, t.r * 2);
+      glow.addColorStop(0, "rgba(111, 242, 231, 0.55)");
+      glow.addColorStop(1, "rgba(111, 242, 231, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, t.r * 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Ring housing
+    ctx.fillStyle = t.active ? "rgba(14, 30, 32, 0.88)" : "rgba(16, 18, 22, 0.55)";
+    ctx.beginPath();
+    ctx.arc(0, 0, t.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = t.active ? "#6ff2e7" : "rgba(160, 175, 185, 0.35)";
+    ctx.lineWidth = t.active ? 2 : 1.2;
+    ctx.stroke();
+
+    // Label
+    ctx.font = "800 10px 'Segoe UI', sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = t.active ? "#e2fffd" : "rgba(160, 175, 185, 0.45)";
+    ctx.fillText(t.active ? t.label : "✓", 0, 0.5);
+
+    ctx.restore();
+  }
 }
 
 function drawGates() {
@@ -2728,8 +2897,10 @@ function draw() {
   drawPlayer();
   drawParticles();
 
-  // 10b. Tungsten-glow clepsydra water clock vessel
-  drawClepsydra();
+  // 10b. Dual tungsten-glow clepsydra water clock vessels & calibration targets
+  drawClepsydra(clepsydra);
+  drawClepsydra(clepsydraBeta);
+  drawTargets();
 
   // 11. Cinematic dark laboratory vignette & surge/fault overlays
   drawVignetteAndFlash();
