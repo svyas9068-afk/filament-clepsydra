@@ -57,15 +57,7 @@ let platforms = [];
 let gates = [];
 let barriers = [];
 let barrierClock = 0;
-const BARRIER_PHASE_DURATION = 1.35; // 6-step compound cycle × 1.35s = 8.1s
-const BARRIER_PATTERNS = [
-  [0],       // Phase 0: Red
-  [0, 1],    // Phase 1: Red + Amber
-  [1],       // Phase 2: Amber
-  [1, 2],    // Phase 3: Amber + Cyan
-  [2],       // Phase 4: Cyan
-  [0, 2],    // Phase 5: Red + Cyan
-];
+const BARRIER_PHASE_DURATION = 1.35; // faster 6-step complex cycle (8.1s total)
 
 function createBarriers() {
   return [
@@ -122,7 +114,7 @@ function createGates() {
       h: 74,
       targetPct: 50,
       tolerance: 8,
-      openDuration: 2.6,
+      openDuration: 2.4,
       state: "closed",
       timer: 0,
       openAmount: 0,
@@ -134,7 +126,7 @@ function createGates() {
       h: 74,
       targetPct: 75,
       tolerance: 8,
-      openDuration: 2.6,
+      openDuration: 2.4,
       state: "closed",
       timer: 0,
       openAmount: 0,
@@ -895,7 +887,7 @@ function updateAmbient(delta) {
   }
 
   updateClepsydra(delta);
-  updateSingleClepsydra(clepsydraBeta, delta, 1.55, Math.PI * 0.85, 9.8, 16.2);
+  updateSingleClepsydra(clepsydraBeta, delta, 1.8, Math.PI * 0.85, 9.2, 16.5);
   updateGates(delta);
   updateBarriers(delta);
   updateAnodes(delta);
@@ -1043,18 +1035,27 @@ function damagePlayer(sourceX, amount = 1) {
 }
 
 function updateBarriers(delta) {
-  const stepCount = BARRIER_PATTERNS.length;
-  const cycleLength = BARRIER_PHASE_DURATION * stepCount;
+  // Complex 6-step synchronized pattern: single, dual-combo, and brief surge phases
+  const pattern = [
+    [0],       // Red
+    [1],       // Amber
+    [2],       // Cyan
+    [0, 2],    // Red + Cyan flanking lock
+    [1, 2],    // Amber + Cyan cross lock
+    [0, 1],    // Red + Amber upper-left lock
+  ];
+  const cycleLength = BARRIER_PHASE_DURATION * pattern.length;
   barrierClock = (barrierClock + delta) % cycleLength;
-  const stepIndex = Math.floor(barrierClock / BARRIER_PHASE_DURATION);
-  const stepElapsed = barrierClock % BARRIER_PHASE_DURATION;
-  const activeSet = BARRIER_PATTERNS[stepIndex];
-  const nextSet = BARRIER_PATTERNS[(stepIndex + 1) % stepCount];
-  const timeLeft = BARRIER_PHASE_DURATION - stepElapsed;
+  const activeStep = Math.floor(barrierClock / BARRIER_PHASE_DURATION);
+  const phaseElapsed = barrierClock % BARRIER_PHASE_DURATION;
+  const nextStep = (activeStep + 1) % pattern.length;
+  const timeLeft = BARRIER_PHASE_DURATION - phaseElapsed;
+  const activeSet = pattern[activeStep];
+  const nextSet = pattern[nextStep];
 
   for (const b of barriers) {
     b.active = activeSet.includes(b.phase);
-    b.warning = !b.active && nextSet.includes(b.phase) && timeLeft <= 0.38;
+    b.warning = !b.active && nextSet.includes(b.phase) && timeLeft <= 0.45;
     b.progress = b.active ? timeLeft / BARRIER_PHASE_DURATION : 0;
   }
 }
@@ -1091,8 +1092,8 @@ function updateClepsydra(delta) {
   const prevLevel = clepsydra.level;
 
   if (state === "playing") {
-    // Faster water-clock drain & intake cycle
-    const rate = clepsydra.flowDir < 0 ? 8.6 : 17.5;
+    // Continuously drains over time like a water clock, with faster intake/drain cycles
+    const rate = clepsydra.flowDir < 0 ? 8.4 : 17.5;
     clepsydra.level += clepsydra.flowDir * rate * delta;
     if (clepsydra.level <= 8) {
       clepsydra.level = 8;
@@ -1104,8 +1105,8 @@ function updateClepsydra(delta) {
       clepsydra.slosh = 0.7;
     }
   } else {
-    // Standby / gameover: faster visible rise-and-fall oscillation over time
-    clepsydra.level = 54 + Math.sin(ambientTime * 0.95) * 36;
+    // Standby / gameover: smooth visible rise-and-fall oscillation over time
+    clepsydra.level = 54 + Math.sin(ambientTime * 1.15) * 36;
     clepsydra.flowDir = clepsydra.level >= prevLevel ? 1 : -1;
   }
 
