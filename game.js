@@ -57,7 +57,15 @@ let platforms = [];
 let gates = [];
 let barriers = [];
 let barrierClock = 0;
-const BARRIER_PHASE_DURATION = 2.0; // 3 phases × 2.0s = 6.0s synchronized cycle
+const BARRIER_PHASE_DURATION = 1.35; // 6-step compound cycle × 1.35s = 8.1s
+const BARRIER_PATTERNS = [
+  [0],       // Phase 0: Red
+  [0, 1],    // Phase 1: Red + Amber
+  [1],       // Phase 2: Amber
+  [1, 2],    // Phase 3: Amber + Cyan
+  [2],       // Phase 4: Cyan
+  [0, 2],    // Phase 5: Red + Cyan
+];
 
 function createBarriers() {
   return [
@@ -113,8 +121,8 @@ function createGates() {
       w: 18,
       h: 74,
       targetPct: 50,
-      tolerance: 12,
-      openDuration: 4.5,
+      tolerance: 8,
+      openDuration: 2.6,
       state: "closed",
       timer: 0,
       openAmount: 0,
@@ -125,8 +133,8 @@ function createGates() {
       w: 18,
       h: 74,
       targetPct: 75,
-      tolerance: 12,
-      openDuration: 4.5,
+      tolerance: 8,
+      openDuration: 2.6,
       state: "closed",
       timer: 0,
       openAmount: 0,
@@ -887,7 +895,7 @@ function updateAmbient(delta) {
   }
 
   updateClepsydra(delta);
-  updateSingleClepsydra(clepsydraBeta, delta, 1.1, Math.PI * 0.85, 5.2, 9.8);
+  updateSingleClepsydra(clepsydraBeta, delta, 1.55, Math.PI * 0.85, 9.8, 16.2);
   updateGates(delta);
   updateBarriers(delta);
   updateAnodes(delta);
@@ -1035,16 +1043,18 @@ function damagePlayer(sourceX, amount = 1) {
 }
 
 function updateBarriers(delta) {
-  const cycleLength = BARRIER_PHASE_DURATION * 3;
+  const stepCount = BARRIER_PATTERNS.length;
+  const cycleLength = BARRIER_PHASE_DURATION * stepCount;
   barrierClock = (barrierClock + delta) % cycleLength;
-  const activePhase = Math.floor(barrierClock / BARRIER_PHASE_DURATION);
-  const phaseElapsed = barrierClock % BARRIER_PHASE_DURATION;
-  const nextPhase = (activePhase + 1) % 3;
-  const timeLeft = BARRIER_PHASE_DURATION - phaseElapsed;
+  const stepIndex = Math.floor(barrierClock / BARRIER_PHASE_DURATION);
+  const stepElapsed = barrierClock % BARRIER_PHASE_DURATION;
+  const activeSet = BARRIER_PATTERNS[stepIndex];
+  const nextSet = BARRIER_PATTERNS[(stepIndex + 1) % stepCount];
+  const timeLeft = BARRIER_PHASE_DURATION - stepElapsed;
 
   for (const b of barriers) {
-    b.active = b.phase === activePhase;
-    b.warning = b.phase === nextPhase && timeLeft <= 0.5;
+    b.active = activeSet.includes(b.phase);
+    b.warning = !b.active && nextSet.includes(b.phase) && timeLeft <= 0.38;
     b.progress = b.active ? timeLeft / BARRIER_PHASE_DURATION : 0;
   }
 }
@@ -1081,8 +1091,8 @@ function updateClepsydra(delta) {
   const prevLevel = clepsydra.level;
 
   if (state === "playing") {
-    // Continuously drains over time like a water clock, with gentle intake cycle when low
-    const rate = clepsydra.flowDir < 0 ? 4.4 : 11.5;
+    // Faster water-clock drain & intake cycle
+    const rate = clepsydra.flowDir < 0 ? 8.6 : 17.5;
     clepsydra.level += clepsydra.flowDir * rate * delta;
     if (clepsydra.level <= 8) {
       clepsydra.level = 8;
@@ -1094,8 +1104,8 @@ function updateClepsydra(delta) {
       clepsydra.slosh = 0.7;
     }
   } else {
-    // Standby / gameover: smooth visible rise-and-fall oscillation over time
-    clepsydra.level = 54 + Math.sin(ambientTime * 0.55) * 36;
+    // Standby / gameover: faster visible rise-and-fall oscillation over time
+    clepsydra.level = 54 + Math.sin(ambientTime * 0.95) * 36;
     clepsydra.flowDir = clepsydra.level >= prevLevel ? 1 : -1;
   }
 
