@@ -676,6 +676,7 @@ function startGame() {
   pauseButton.textContent = "Ⅱ";
   lastTime = performance.now();
   playPowerHum();
+  startAmbience();
   cancelAnimationFrame(animationId);
   animationId = requestAnimationFrame(loop);
 }
@@ -689,10 +690,12 @@ function togglePause() {
     overlayText.textContent = "Filaments remain at standby temperature. Resume whenever ready.";
     startButton.textContent = "Resume Chamber";
     overlay.classList.remove("hidden");
+    stopAmbience();
   } else if (state === "paused") {
     state = "playing";
     setChamberStatus("live", "ENERGIZED");
     overlay.classList.add("hidden");
+    startAmbience();
     lastTime = performance.now();
   }
 }
@@ -714,6 +717,7 @@ function endGame() {
   overlayText.textContent = `Output ${score}  ·  Ampoules ${ampoulesCollected}  ·  Peak ${bestScore}`;
   startButton.textContent = "Re-Energize";
   overlay.classList.remove("hidden");
+  stopAmbience();
   playFaultSound();
 }
 
@@ -748,6 +752,82 @@ function playTone(frequency, duration, type = "sine", volume = 0.032, slideTo = 
 function playPowerHum() {
   playTone(110, 0.28, "triangle", 0.03, 220);
   playTone(220, 0.32, "sine", 0.02, 330);
+}
+
+// Continuous procedural laboratory transformer ambience
+let ambienceNodes = null;
+let dripSoundCooldown = 0;
+let alarmSoundCooldown = 0;
+
+function startAmbience() {
+  if (!soundEnabled || ambienceNodes) return;
+  const audio = getAudioContext();
+  if (!audio) return;
+
+  const masterGain = audio.createGain();
+  masterGain.gain.setValueAtTime(0.001, audio.currentTime);
+  masterGain.gain.linearRampToValueAtTime(0.016, audio.currentTime + 0.6);
+
+  const filter = audio.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.value = 190;
+
+  const humLow = audio.createOscillator();
+  humLow.type = "sine";
+  humLow.frequency.value = 55;
+
+  const humHarmonic = audio.createOscillator();
+  humHarmonic.type = "triangle";
+  humHarmonic.frequency.value = 110;
+
+  humLow.connect(filter);
+  humHarmonic.connect(filter);
+  filter.connect(masterGain);
+  masterGain.connect(audio.destination);
+
+  humLow.start();
+  humHarmonic.start();
+  ambienceNodes = { masterGain, humLow, humHarmonic };
+}
+
+function stopAmbience() {
+  if (!ambienceNodes) return;
+  const audio = getAudioContext();
+  const nodes = ambienceNodes;
+  ambienceNodes = null;
+  if (audio) {
+    nodes.masterGain.gain.setTargetAtTime(0.0001, audio.currentTime, 0.12);
+    setTimeout(() => {
+      try {
+        nodes.humLow.stop();
+        nodes.humHarmonic.stop();
+      } catch {}
+    }, 350);
+  }
+}
+
+function playWaterDripSound() {
+  if (!soundEnabled || dripSoundCooldown > 0 || state !== "playing") return;
+  dripSoundCooldown = 0.9 + Math.random() * 1.1;
+  const base = 760 + Math.random() * 240;
+  playTone(base, 0.085, "sine", 0.016, base * 1.48);
+}
+
+function playGateOpenSound() {
+  playTone(165, 0.2, "triangle", 0.026, 360);
+  playTone(480, 0.08, "sine", 0.018, 620);
+}
+
+function playGateCloseSound() {
+  playTone(240, 0.18, "sawtooth", 0.02, 92);
+  playTone(95, 0.12, "square", 0.014, 62);
+}
+
+function playAlarmBeep(high = false) {
+  if (!soundEnabled || alarmSoundCooldown > 0 || state !== "playing") return;
+  alarmSoundCooldown = 0.95;
+  const f = high ? 740 : 520;
+  playTone(f, 0.11, "square", 0.014, f * 0.88);
 }
 
 function playCollectSound() {
@@ -891,6 +971,8 @@ function updateAmbient(delta) {
   updateGates(delta);
   updateBarriers(delta);
   updateAnodes(delta);
+  dripSoundCooldown = Math.max(0, dripSoundCooldown - delta);
+  alarmSoundCooldown = Math.max(0, alarmSoundCooldown - delta);
 }
 
 function updateSingleClepsydra(vessel, delta, oscSpeed, phaseOffset, drainRate, fillRate) {
@@ -928,6 +1010,7 @@ function updateSingleClepsydra(vessel, delta, oscSpeed, phaseOffset, drainRate, 
     if (d.y >= (1 - fillFrac) * 102) {
       vessel.droplets.splice(i, 1);
       vessel.slosh = Math.min(1, vessel.slosh + 0.12);
+      playWaterDripSound();
     }
   }
 
@@ -997,11 +1080,12 @@ function updateAnodes(delta) {
       if (a.state === "cool") {
         a.state = "warning";
         a.timer = ANODE_WARN_TIME;
+        playAlarmBeep(false);
       } else if (a.state === "warning") {
         a.state = "overheat";
         a.timer = ANODE_OVERHEAT_TIME;
         if (state === "playing") {
-          playTone(125, 0.16, "sawtooth", 0.024, 80);
+          playAlarmBeep(true);
         }
       } else {
         a.state = "cool";
@@ -1067,7 +1151,7 @@ function updateGates(delta) {
 
     if (matches) {
       if (g.state === "closed" && state === "playing") {
-        playTone(420, 0.14, "triangle", 0.025, 620);
+        playGateOpenSound();
         createBurst(g.x + g.w / 2, g.y + g.h / 2, "#6ff2e7", 8, 0.55);
       }
       g.state = "open";
@@ -1078,7 +1162,7 @@ function updateGates(delta) {
         g.timer = 0;
         g.state = "closed";
         if (state === "playing") {
-          playTone(180, 0.12, "sawtooth", 0.02, 110);
+          playGateCloseSound();
         }
       }
     }
@@ -1128,6 +1212,7 @@ function updateClepsydra(delta) {
     if (d.y >= (1 - fillFrac) * 102) {
       clepsydra.droplets.splice(i, 1);
       clepsydra.slosh = Math.min(1, clepsydra.slosh + 0.12);
+      playWaterDripSound();
     }
   }
 
@@ -1166,7 +1251,8 @@ function updateClepsydra(delta) {
 }
 
 function playJumpSound() {
-  playTone(190, 0.14, "triangle", 0.028, 390);
+  playTone(185, 0.14, "triangle", 0.03, 410);
+  playTone(320, 0.06, "sine", 0.014, 520);
 }
 
 function playLandSound() {
@@ -2967,6 +3053,8 @@ soundButton.addEventListener("click", () => {
   soundEnabled = !soundEnabled;
   soundButton.classList.toggle("muted", !soundEnabled);
   soundIcon.textContent = soundEnabled ? "♪" : "×";
+  if (!soundEnabled) stopAmbience();
+  else if (state === "playing") startAmbience();
 });
 
 document.querySelectorAll("[data-direction]").forEach((button) => {
