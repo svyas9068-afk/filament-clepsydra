@@ -22,6 +22,7 @@ const overlayLabel = document.getElementById("overlayLabel");
 const overlayTitle = document.getElementById("overlayTitle");
 const overlayText = document.getElementById("overlayText");
 const startButton = document.getElementById("startButton");
+const restartButton = document.getElementById("restartButton");
 const pauseButton = document.getElementById("pauseButton");
 const soundButton = document.getElementById("soundButton");
 const soundIcon = document.getElementById("soundIcon");
@@ -726,6 +727,28 @@ function endGame() {
   overlay.classList.remove("hidden");
   stopAmbience();
   playFaultSound();
+}
+
+function winGame() {
+  state = "victory";
+  setChamberStatus("live", "CALIBRATED");
+  surgeBoost = 1.0;
+  if (score > bestScore) {
+    bestScore = score;
+    localStorage.setItem("filament-lab-best", String(bestScore));
+    bestScoreElement.textContent = bestScore;
+  }
+  const mins = Math.floor(elapsed / 60);
+  const secs = Math.floor(elapsed % 60);
+  const timeStr = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+
+  overlayLabel.textContent = "CHAMBER CALIBRATED";
+  overlayTitle.textContent = "Victory";
+  overlayText.textContent = `Output ${score}  ·  Ampoules ${ampoulesCollected}  ·  Time ${timeStr}  ·  Peak ${bestScore}`;
+  startButton.textContent = "Play Again";
+  overlay.classList.remove("hidden");
+  stopAmbience();
+  playPowerHum();
 }
 
 function getAudioContext() {
@@ -1585,6 +1608,10 @@ function updateGameplay(delta) {
         score += 250;
         scoreElement.textContent = score;
         surgeBoost = 1.0;
+        if (calibrationRounds >= 3) {
+          winGame();
+          return;
+        }
         targets = createTargets();
         playPowerHum();
       }
@@ -2954,9 +2981,11 @@ function updateTelemetryUI() {
           : player.animState.toUpperCase()
         : state === "paused"
           ? "PAUSED"
-          : state === "gameover"
-            ? "OFFLINE"
-            : "STANDBY";
+          : state === "victory"
+            ? "VICTORY"
+            : state === "gameover"
+              ? "OFFLINE"
+              : "STANDBY";
     uiPlayerStatusElement.textContent = label;
   }
   if (uiLevelElement) {
@@ -3073,6 +3102,8 @@ window.addEventListener("keydown", (event) => {
   }
   if (key === "p" && (state === "playing" || state === "paused")) {
     togglePause();
+  } else if (key === "r") {
+    startGame();
   } else if ((key === "Enter" || key === " ") && state !== "playing") {
     if (state === "paused") togglePause();
     else startGame();
@@ -3092,6 +3123,10 @@ startButton.addEventListener("click", () => {
   if (state === "paused") togglePause();
   else startGame();
 });
+
+if (restartButton) {
+  restartButton.addEventListener("click", startGame);
+}
 
 pauseButton.addEventListener("click", togglePause);
 
