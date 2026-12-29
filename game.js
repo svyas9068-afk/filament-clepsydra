@@ -27,6 +27,9 @@ let stars = [];
 let obstacles = [];
 let cores = [];
 let particles = [];
+let sparks = [];
+let waterParticles = [];
+let playerVelocity = 0;
 
 const player = { x: WIDTH / 2, y: HEIGHT - 72, width: 46, height: 46, speed: 420 };
 bestScoreElement.textContent = bestScore;
@@ -40,6 +43,16 @@ function createStars() {
   }));
 }
 
+function createWaterParticles() {
+  waterParticles = Array.from({ length: 64 }, () => ({
+    x: Math.random() * WIDTH,
+    y: HEIGHT - 24 - Math.random() * 48,
+    radius: Math.random() * 2.2 + 0.6,
+    speed: Math.random() * 12 + 5,
+    phase: Math.random() * Math.PI * 2,
+  }));
+}
+
 function resetGame() {
   score = 0;
   elapsed = 0;
@@ -48,10 +61,13 @@ function resetGame() {
   obstacles = [];
   cores = [];
   particles = [];
+  sparks = [];
+  playerVelocity = 0;
   keys.clear();
   player.x = WIDTH / 2;
   scoreElement.textContent = "0";
   createStars();
+  createWaterParticles();
 }
 
 function startGame() {
@@ -179,14 +195,43 @@ function createBurst(x, y, color, count = 12) {
   }
 }
 
+function createSparks(x, y, color, count = 8) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = Math.random() * 260 + 100;
+    sparks.push({
+      x, y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 0.18 + Math.random() * 0.32,
+      maxLife: 0.5,
+      color,
+      length: Math.random() * 8 + 4,
+    });
+  }
+}
+
 function update(delta) {
   elapsed += delta;
   spawnTimer -= delta;
   coreTimer -= delta;
 
-  if (keys.has("ArrowLeft") || keys.has("a")) player.x -= player.speed * delta;
-  if (keys.has("ArrowRight") || keys.has("d")) player.x += player.speed * delta;
+  let direction = 0;
+  if (keys.has("ArrowLeft") || keys.has("a")) direction -= 1;
+  if (keys.has("ArrowRight") || keys.has("d")) direction += 1;
+  const targetVelocity = direction * player.speed;
+  playerVelocity += (targetVelocity - playerVelocity) * Math.min(1, delta * 12);
+  player.x += playerVelocity * delta;
   player.x = Math.max(player.width / 2 + 16, Math.min(WIDTH - player.width / 2 - 16, player.x));
+
+  for (const water of waterParticles) {
+    water.y += water.speed * delta * 0.12;
+    water.phase += delta * 1.8;
+    if (water.y > HEIGHT - 4) {
+      water.y = HEIGHT - 24 - Math.random() * 46;
+      water.x = Math.random() * WIDTH;
+    }
+  }
 
   for (const star of stars) {
     star.y += star.speed * delta;
@@ -223,12 +268,23 @@ function update(delta) {
     if (particle.life <= 0) particles.splice(i, 1);
   }
 
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const spark = sparks[i];
+    spark.x += spark.vx * delta;
+    spark.y += spark.vy * delta;
+    spark.vx *= Math.pow(0.985, delta * 60);
+    spark.vy += 320 * delta;
+    spark.life -= delta;
+    if (spark.life <= 0) sparks.splice(i, 1);
+  }
+
   for (let i = obstacles.length - 1; i >= 0; i--) {
     const obstacle = obstacles[i];
     const box = { x: obstacle.x, y: obstacle.y, width: obstacle.width, height: obstacle.height };
     const playerBox = { x: player.x - player.width / 2, y: player.y - player.height / 2, width: player.width, height: player.height };
     if (intersects(playerBox, box)) {
       createBurst(player.x, player.y, "#ff4fa3", 24);
+      createSparks(player.x, player.y, "#ff9d3b", 22);
       endGame();
       return;
     }
@@ -241,6 +297,7 @@ function update(delta) {
       score += 25;
       scoreElement.textContent = score;
       createBurst(core.x, core.y, "#ffd166", 16);
+      createSparks(core.x, core.y, "#ff9d3b", 10);
       playTone(520 + Math.min(score, 400), 0.08, "triangle");
       cores.splice(i, 1);
     } else if (core.y > HEIGHT + core.size) {
@@ -266,6 +323,34 @@ function drawBackground() {
     ctx.fillRect(star.x, star.y, star.size, star.size);
   }
   ctx.globalAlpha = 1;
+
+  for (const water of waterParticles) {
+    const shimmer = 0.45 + Math.sin(water.phase) * 0.25;
+    ctx.globalAlpha = shimmer;
+    ctx.fillStyle = "#5ce1d6";
+    ctx.beginPath();
+    ctx.arc(water.x, water.y, water.radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  const causticY = HEIGHT - 54 + Math.sin(elapsed * 1.4) * 4;
+  const caustic = ctx.createLinearGradient(0, causticY - 20, 0, HEIGHT);
+  caustic.addColorStop(0, "rgba(92,225,214,0)");
+  caustic.addColorStop(0.55, "rgba(92,225,214,.08)");
+  caustic.addColorStop(1, "rgba(92,225,214,.16)");
+  ctx.fillStyle = caustic;
+  ctx.fillRect(0, causticY - 20, WIDTH, HEIGHT - causticY + 20);
+
+  ctx.strokeStyle = "rgba(155,245,236,.22)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (let x = 0; x <= WIDTH; x += 12) {
+    const y = causticY + Math.sin(x * 0.026 + elapsed * 2.1) * 5;
+    if (x === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
   ctx.strokeStyle = "rgba(111,124,197,.09)";
   ctx.lineWidth = 1;
   const gridOffset = (elapsed * 28) % 54;
@@ -280,8 +365,26 @@ function drawBackground() {
 function drawPlayer() {
   ctx.save();
   ctx.translate(player.x, player.y);
+  const filamentPulse = 0.72 + Math.sin(elapsed * 8) * 0.18;
+  ctx.shadowColor = "#ff9d3b";
+  ctx.shadowBlur = 24 * filamentPulse;
+  ctx.fillStyle = "#ffb45e";
+  ctx.beginPath();
+  ctx.moveTo(-16, 17); ctx.lineTo(-7, -21); ctx.lineTo(7, -21); ctx.lineTo(16,17);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.shadowColor = "#ffd38a";
+  ctx.shadowBlur = 12;
+  ctx.strokeStyle = "#ffd38a";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-9,-13); ctx.quadraticCurveTo(0,-25,9,-13);
+  ctx.moveTo(-12,-6); ctx.quadraticCurveTo(0,-18,12,-6);
+  ctx.stroke();
+
   ctx.shadowColor = "#42e8e0";
-  ctx.shadowBlur = 18;
+  ctx.shadowBlur = 14;
   ctx.fillStyle = "#42e8e0";
   ctx.beginPath();
   ctx.moveTo(0,-25); ctx.lineTo(24,20); ctx.lineTo(7,13);
@@ -319,9 +422,9 @@ function drawCores() {
     ctx.save();
     ctx.translate(core.x, core.y);
     ctx.scale(pulse, pulse);
-    ctx.shadowColor = "#ffd166";
-    ctx.shadowBlur = 18;
-    ctx.fillStyle = "#ffd166";
+    ctx.shadowColor = "#ff9d3b";
+    ctx.shadowBlur = 22;
+    ctx.fillStyle = "#ffd38a";
     ctx.beginPath(); ctx.arc(0,0,core.size/2,0,Math.PI*2); ctx.fill();
     ctx.fillStyle = "#fff5b8";
     ctx.beginPath(); ctx.arc(-3,-3,core.size/5,0,Math.PI*2); ctx.fill();
@@ -338,12 +441,31 @@ function drawParticles() {
   ctx.globalAlpha = 1;
 }
 
+function drawSparks() {
+  ctx.lineCap = "round";
+  for (const spark of sparks) {
+    const alpha = Math.max(0, spark.life / spark.maxLife);
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = spark.color;
+    ctx.shadowColor = spark.color;
+    ctx.shadowBlur = 8;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(spark.x, spark.y);
+    ctx.lineTo(spark.x - spark.vx * 0.018, spark.y - spark.vy * 0.018);
+    ctx.stroke();
+  }
+  ctx.shadowBlur = 0;
+  ctx.globalAlpha = 1;
+}
+
 function draw() {
   drawBackground();
   drawCores();
   drawObstacles();
   drawPlayer();
   drawParticles();
+  drawSparks();
 }
 
 function gameLoop(time) {
@@ -404,4 +526,5 @@ document.addEventListener("visibilitychange", () => {
 });
 
 createStars();
+createWaterParticles();
 draw();

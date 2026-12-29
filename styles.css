@@ -5,6 +5,8 @@
   --cyan: #42e8e0;
   --pink: #ff4fa3;
   --yellow: #ffd166;
+  --tungsten: #ff9d3b;
+  --filament: #ffd38a;
 }
 
 * { box-sizing: border-box; }
@@ -79,6 +81,34 @@ h1 span { color: var(--pink); }
   border-radius: 18px;
   background: #090d20;
   box-shadow: 0 24px 70px rgba(0,0,0,.42);
+  isolation: isolate;
+}
+
+.game-card::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    linear-gradient(128deg, rgba(255,255,255,.09) 0 8%, transparent 8.5% 78%, rgba(92,225,214,.05) 78.5%),
+    radial-gradient(circle at 18% 12%, rgba(255,211,138,.08), transparent 18%);
+  mix-blend-mode: screen;
+}
+
+.game-card::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  left: 7%;
+  right: 7%;
+  bottom: 0;
+  height: 7%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(92,225,214,.12), transparent);
+  filter: blur(8px);
+  animation: waterShimmer 3.2s ease-in-out infinite alternate;
 }
 
 canvas {
@@ -245,4 +275,14 @@ kbd {
   .hud { top: 10px; left: 10px; }
   .pause-button { top: 10px; right: 10px; }
   .stat { min-width: 68px; }
+}
+
+@keyframes waterShimmer {
+  from { transform: scaleX(.82) translateX(-2%); opacity: .55; }
+  to { transform: scaleX(1.04) translateX(2%); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-card::after { animation: none; }
+  .overlay { transition: none; }
 }
