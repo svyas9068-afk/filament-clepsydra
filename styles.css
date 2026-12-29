@@ -230,11 +230,11 @@ canvas {
 }
 
 .clepsydra-stat {
-  min-width: 118px;
+  min-width: 142px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .clepsydra-stat span {
@@ -253,7 +253,7 @@ canvas {
 .clepsydra-track {
   position: relative;
   width: 100%;
-  height: 10px;
+  height: 11px;
   overflow: hidden;
   border: 1px solid rgba(201, 148, 76, 0.42);
   border-radius: 999px;
@@ -267,12 +267,68 @@ canvas {
   border-radius: 999px;
   background: linear-gradient(90deg, #b84a10 0%, #ff9d3b 62%, #fff0c2 100%);
   box-shadow: 0 0 12px rgba(255, 157, 59, 0.65);
-  transition: width 120ms linear, background 220ms ease;
+  transition: width 120ms linear, background 220ms ease, box-shadow 220ms ease;
 }
 
 .clepsydra-fill.low {
   background: linear-gradient(90deg, #7d1912 0%, #ff4f33 68%, #ffb299 100%);
-  box-shadow: 0 0 14px rgba(255, 79, 51, 0.75);
+  box-shadow: 0 0 14px rgba(255, 79, 51, 0.85);
+}
+
+.clepsydra-fill.optimal {
+  background: linear-gradient(90deg, #1b7875 0%, #5ce1d6 55%, #fff6d1 100%);
+  box-shadow: 0 0 14px rgba(92, 225, 214, 0.85);
+}
+
+.clepsydra-fill.surge {
+  background: linear-gradient(90deg, #db6f18 0%, #ffd388 55%, #ffffff 100%);
+  box-shadow: 0 0 16px rgba(255, 224, 152, 0.95);
+}
+
+.clepsydra-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  pointer-events: none;
+}
+
+.marker-low {
+  background: rgba(255, 92, 64, 0.8);
+}
+
+.marker-mid {
+  background: rgba(255, 214, 148, 0.45);
+}
+
+.marker-target {
+  width: 2.5px;
+  background: #6ff2e7;
+  box-shadow: 0 0 6px #5ce1d6;
+}
+
+.marker-max {
+  background: rgba(255, 248, 220, 0.65);
+}
+
+.clepsydra-zone {
+  font-size: 0.52rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #ffb966;
+}
+
+.clepsydra-zone.low {
+  color: #ff6e52;
+}
+
+.clepsydra-zone.optimal {
+  color: #6ff2e7;
+}
+
+.clepsydra-zone.surge {
+  color: #fff2c6;
 }
 
 .overlay {

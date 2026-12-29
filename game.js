@@ -6,6 +6,7 @@ const coresElement = document.getElementById("coresCount");
 const bestScoreElement = document.getElementById("bestScore");
 const clepsydraFillElement = document.getElementById("clepsydraFill");
 const clepsydraPercentElement = document.getElementById("clepsydraPercent");
+const clepsydraStatusElement = document.getElementById("clepsydraStatus");
 const chamberStatusElement = document.getElementById("chamberStatus");
 const lampIndicator = document.querySelector(".lamp-indicator");
 const overlay = document.getElementById("overlay");
@@ -58,6 +59,8 @@ const clepsydra = {
   displayLevel: 72,
   flowDir: -1,
   slosh: 0.2,
+  targetFlash: 0,
+  lastZone: "optimal",
   dropletTimer: 0,
   droplets: [],
   bubbles: Array.from({ length: 12 }, () => ({
@@ -801,12 +804,28 @@ function updateClepsydra(delta) {
     }
   }
 
-  // Sync HTML HUD meter
+  // Sync HTML HUD meter with zone feedback
+  const pct = Math.round(Math.max(0, Math.min(100, clepsydra.displayLevel)));
+  const zone = pct < 25 ? "low" : pct >= 70 && pct <= 85 ? "optimal" : pct > 85 ? "surge" : "nominal";
+  if (zone !== clepsydra.lastZone) {
+    if (zone === "optimal" || zone === "surge") {
+      clepsydra.targetFlash = 1.0;
+    }
+    clepsydra.lastZone = zone;
+  }
+  clepsydra.targetFlash = Math.max(0, clepsydra.targetFlash - delta * 1.8);
+
   if (clepsydraFillElement && clepsydraPercentElement) {
-    const pct = Math.round(Math.max(0, Math.min(100, clepsydra.displayLevel)));
     clepsydraFillElement.style.width = `${pct}%`;
-    clepsydraFillElement.classList.toggle("low", pct < 25);
+    clepsydraFillElement.classList.remove("low", "optimal", "surge");
+    if (zone !== "nominal") clepsydraFillElement.classList.add(zone);
     clepsydraPercentElement.textContent = `${pct}%`;
+  }
+  if (clepsydraStatusElement) {
+    const labels = { low: "CRITICAL", nominal: "NOMINAL", optimal: "OPTIMAL", surge: "SURGE" };
+    clepsydraStatusElement.textContent = labels[zone];
+    clepsydraStatusElement.classList.remove("low", "optimal", "surge");
+    if (zone !== "nominal") clepsydraStatusElement.classList.add(zone);
   }
 }
 
@@ -2127,14 +2146,36 @@ function drawClepsydra() {
   }
   ctx.restore();
 
-  // Graduated brass measurement tick marks along left side of glass
-  ctx.strokeStyle = "rgba(255, 222, 168, 0.45)";
-  ctx.lineWidth = 1;
-  for (let i = 1; i <= 3; i++) {
-    const ty = top + (h * i) / 4;
+  // Target marker lines with right-side labels (25%, 50%, 75% OPT, 90% MAX)
+  const markers = [
+    { pct: 0.25, label: "25", color: "rgba(255, 108, 78, 0.85)" },
+    { pct: 0.5, label: "50", color: "rgba(255, 222, 168, 0.5)" },
+    { pct: 0.75, label: "OPT", color: "#6ff2e7", isTarget: true },
+    { pct: 0.9, label: "90", color: "rgba(255, 248, 220, 0.7)" },
+  ];
+  ctx.font = "700 8px 'Segoe UI', sans-serif";
+  ctx.textAlign = "left";
+  for (const m of markers) {
+    const ty = top + (1 - m.pct) * h;
+    ctx.strokeStyle = m.color;
+    ctx.lineWidth = m.isTarget ? 1.8 : 1;
     ctx.beginPath();
     ctx.moveTo(cx - half + 2, ty);
-    ctx.lineTo(cx - half + 9, ty);
+    ctx.lineTo(cx + half + (m.isTarget ? 4 : -2), ty);
+    ctx.stroke();
+
+    ctx.fillStyle = m.color;
+    ctx.fillText(m.label, cx + half + 6, ty + 2.8);
+  }
+
+  // Target-hit visual feedback pulse ring when entering OPTIMAL / SURGE
+  if (clepsydra.targetFlash > 0.02) {
+    const f = clepsydra.targetFlash;
+    ctx.strokeStyle = clepsydra.lastZone === "optimal"
+      ? `rgba(111, 242, 231, ${f * 0.85})`
+      : `rgba(255, 238, 178, ${f * 0.85})`;
+    ctx.lineWidth = 2;
+    drawRoundedRect(ctx, cx - half - 5 * (1 - f), top - 5 * (1 - f), w + 10 * (1 - f), h + 10 * (1 - f), 6);
     ctx.stroke();
   }
 
@@ -2156,12 +2197,15 @@ function drawClepsydra() {
   ctx.fillRect(cx - half - 3, top + 1, w + 6, 1.5);
   ctx.fillRect(cx - half - 3, top + h - 2, w + 6, 1.5);
 
-  // Live percentage & flow arrow beneath vessel
+  // Live percentage, flow arrow & zone status beneath vessel
   ctx.font = "700 10px 'Segoe UI', sans-serif";
   ctx.textAlign = "center";
-  ctx.fillStyle = isLow ? "#ff826c" : "#ffe3b0";
+  const zoneColor = clepsydra.lastZone === "low" ? "#ff826c" : clepsydra.lastZone === "optimal" ? "#6ff2e7" : clepsydra.lastZone === "surge" ? "#fff2c6" : "#ffe3b0";
+  ctx.fillStyle = zoneColor;
   const arrow = clepsydra.flowDir > 0 ? "▲" : "▼";
   ctx.fillText(`${Math.round(clepsydra.displayLevel)}% ${arrow}`, cx, top + h + 20);
+  ctx.font = "700 8px 'Segoe UI', sans-serif";
+  ctx.fillText(clepsydra.lastZone.toUpperCase(), cx, top + h + 31);
 
   ctx.restore();
 }
