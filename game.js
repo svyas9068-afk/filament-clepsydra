@@ -53,6 +53,38 @@ let cores = [];
 let particles = [];
 let embers = [];
 let platforms = [];
+let gates = [];
+
+function createGates() {
+  return [
+    {
+      x: 228,
+      y: 318,
+      w: 18,
+      h: 74,
+      targetPct: 50,
+      tolerance: 12,
+      openDuration: 4.5,
+      state: "closed",
+      timer: 0,
+      openAmount: 0,
+    },
+    {
+      x: 714,
+      y: 318,
+      w: 18,
+      h: 74,
+      targetPct: 75,
+      tolerance: 12,
+      openDuration: 4.5,
+      state: "closed",
+      timer: 0,
+      openAmount: 0,
+    },
+  ];
+}
+
+gates = createGates();
 
 const clepsydra = {
   level: 72,
@@ -511,6 +543,7 @@ function resetGame() {
   particles = [];
   embers = [];
   platforms = createPlatforms();
+  gates = createGates();
   clepsydra.level = 72;
   clepsydra.displayLevel = 72;
   clepsydra.flowDir = -1;
@@ -750,6 +783,35 @@ function updateAmbient(delta) {
   }
 
   updateClepsydra(delta);
+  updateGates(delta);
+}
+
+function updateGates(delta) {
+  const currentPct = clepsydra.displayLevel;
+  for (const g of gates) {
+    const matches = Math.abs(currentPct - g.targetPct) <= g.tolerance;
+
+    if (matches) {
+      if (g.state === "closed" && state === "playing") {
+        playTone(420, 0.14, "triangle", 0.025, 620);
+        createBurst(g.x + g.w / 2, g.y + g.h / 2, "#6ff2e7", 8, 0.55);
+      }
+      g.state = "open";
+      g.timer = g.openDuration;
+    } else if (g.state === "open") {
+      g.timer -= delta;
+      if (g.timer <= 0) {
+        g.timer = 0;
+        g.state = "closed";
+        if (state === "playing") {
+          playTone(180, 0.12, "sawtooth", 0.02, 110);
+        }
+      }
+    }
+
+    const targetOpen = g.state === "open" ? 1 : 0;
+    g.openAmount += (targetOpen - g.openAmount) * Math.min(1, delta * 9);
+  }
 }
 
 function updateClepsydra(delta) {
@@ -923,6 +985,25 @@ function updateGameplay(delta) {
     ARENA_LEFT + player.width / 2,
     Math.min(ARENA_RIGHT - player.width / 2, player.x)
   );
+
+  // Horizontal collision against closed timed gates
+  const pHalfW = player.width * 0.4;
+  const pTop = player.y - player.height * 0.42;
+  const pBottom = player.y + player.feetOffset - 4;
+  for (const g of gates) {
+    if (g.openAmount > 0.72) continue;
+    const gateBottom = g.y + g.h * (1 - g.openAmount);
+    if (pBottom > g.y && pTop < gateBottom) {
+      if (player.x + pHalfW > g.x && player.x - pHalfW < g.x + g.w) {
+        if (player.x < g.x + g.w / 2) {
+          player.x = g.x - pHalfW;
+        } else {
+          player.x = g.x + g.w + pHalfW;
+        }
+        player.vx = 0;
+      }
+    }
+  }
 
   // Jump, gravity & one-way platform collision detection
   const wasGrounded = player.grounded;
@@ -2210,6 +2291,60 @@ function drawClepsydra() {
   ctx.restore();
 }
 
+function drawGates() {
+  for (const g of gates) {
+    const isOpen = g.state === "open";
+    const slideH = g.h * (1 - g.openAmount);
+    const cx = g.x + g.w / 2;
+
+    ctx.save();
+
+    // Upper brass gate housing
+    ctx.fillStyle = "#26211c";
+    drawRoundedRect(ctx, g.x - 5, g.y - 18, g.w + 10, 20, 3);
+    ctx.fill();
+    ctx.fillStyle = "#c9944c";
+    ctx.fillRect(g.x - 5, g.y - 2, g.w + 10, 3);
+
+    // Required water-level target placard above gate
+    ctx.font = "700 9px 'Segoe UI', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = isOpen ? "#6ff2e7" : "#ffd38a";
+    ctx.fillText(`${g.targetPct}%`, cx, g.y - 6);
+
+    // Retractable vertical metallic blast gate leaf
+    if (slideH > 2) {
+      const grad = ctx.createLinearGradient(g.x, 0, g.x + g.w, 0);
+      grad.addColorStop(0, "#14181e");
+      grad.addColorStop(0.5, isOpen ? "#2a4444" : "#3a2520");
+      grad.addColorStop(1, "#12151a");
+      ctx.fillStyle = grad;
+      ctx.fillRect(g.x, g.y, g.w, slideH);
+
+      // Glowing lock / status strip down center of gate
+      ctx.fillStyle = isOpen ? "#6ff2e7" : "#ff6a3d";
+      ctx.fillRect(cx - 2, g.y + 4, 4, Math.max(0, slideH - 8));
+
+      // Horizontal steel hazard ribs
+      ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+      for (let ry = g.y + 12; ry < g.y + slideH - 4; ry += 14) {
+        ctx.fillRect(g.x + 1, ry, g.w - 2, 2);
+      }
+    }
+
+    // Countdown timer bar above placard while gate is held open
+    if (isOpen && g.timer > 0) {
+      const frac = Math.max(0, Math.min(1, g.timer / g.openDuration));
+      ctx.fillStyle = "rgba(10, 14, 18, 0.85)";
+      ctx.fillRect(g.x - 6, g.y - 24, g.w + 12, 4);
+      ctx.fillStyle = frac < 0.3 ? "#ff7b52" : "#6ff2e7";
+      ctx.fillRect(g.x - 6, g.y - 24, (g.w + 12) * frac, 4);
+    }
+
+    ctx.restore();
+  }
+}
+
 function draw() {
   ctx.save();
   if (shakeTime > 0) {
@@ -2250,6 +2385,9 @@ function draw() {
 
   // 9b. Elevated solid & temporary condenser platforms
   drawPlatforms();
+
+  // 9c. Timed hydraulic gates keyed to clepsydra vessel level
+  drawGates();
 
   // 10. Gameplay entities & particles
   drawCores();
