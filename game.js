@@ -4,6 +4,7 @@ const ctx = canvas.getContext("2d");
 const scoreElement = document.getElementById("score");
 const coresElement = document.getElementById("coresCount");
 const bestScoreElement = document.getElementById("bestScore");
+const healthElement = document.getElementById("healthDisplay");
 const clepsydraFillElement = document.getElementById("clepsydraFill");
 const clepsydraPercentElement = document.getElementById("clepsydraPercent");
 const clepsydraStatusElement = document.getElementById("clepsydraStatus");
@@ -190,6 +191,9 @@ const player = {
   animTime: 0,
   squashX: 1,
   squashY: 1,
+  hp: 3,
+  maxHp: 3,
+  invulnTimer: 0,
 };
 
 // Offscreen static backdrop cache (wall panels, heavy beams, ceiling vault)
@@ -595,6 +599,9 @@ function resetGame() {
   gates = createGates();
   barriers = createBarriers();
   barrierClock = 0;
+
+  let anodesInit;
+  anodes = createAnodes();
   clepsydra.level = 72;
   clepsydra.displayLevel = 72;
   clepsydra.flowDir = -1;
@@ -610,6 +617,9 @@ function resetGame() {
   player.animTime = 0;
   player.squashX = 1;
   player.squashY = 1;
+  player.hp = player.maxHp;
+  player.invulnTimer = 0;
+  if (healthElement) healthElement.textContent = `${player.hp} / ${player.maxHp}`;
   scoreElement.textContent = "0";
   coresElement.textContent = "0";
   createMotes();
@@ -836,6 +846,93 @@ function updateAmbient(delta) {
   updateClepsydra(delta);
   updateGates(delta);
   updateBarriers(delta);
+  updateAnodes(delta);
+}
+
+let anodes = [];
+const ANODE_COOL_TIME = 3.2;
+const ANODE_WARN_TIME = 1.6;
+const ANODE_OVERHEAT_TIME = 1.8;
+
+function createAnodes() {
+  return [
+    { x: 136, y: 410, w: 24, h: 66, state: "cool", timer: 0.4, pulse: 0, shakeX: 0 },
+    { x: 468, y: 424, w: 24, h: 52, state: "cool", timer: 2.8, pulse: 0, shakeX: 0 },
+    { x: 800, y: 410, w: 24, h: 66, state: "cool", timer: 1.6, pulse: 0, shakeX: 0 },
+  ];
+}
+
+anodes = createAnodes();
+
+function updateAnodes(delta) {
+  for (const a of anodes) {
+    a.timer -= delta;
+    a.pulse += delta * (a.state === "warning" ? 18 : a.state === "overheat" ? 24 : 3);
+    a.shakeX = a.state === "warning" ? Math.sin(a.pulse * 2) * 1.8 : a.state === "overheat" ? Math.sin(a.pulse * 2.6) * 2.6 : 0;
+
+    if (a.state === "warning" && Math.random() < delta * 12) {
+      embers.push({
+        x: a.x + Math.random() * a.w,
+        y: a.y + Math.random() * a.h * 0.6,
+        vx: (Math.random() - 0.5) * 32,
+        vy: -24 - Math.random() * 34,
+        life: 0.3,
+        maxLife: 0.3,
+        size: 1.9,
+        color: "#ff9d3b",
+      });
+    } else if (a.state === "overheat" && Math.random() < delta * 22) {
+      embers.push({
+        x: a.x + Math.random() * a.w,
+        y: a.y + Math.random() * a.h * 0.8,
+        vx: (Math.random() - 0.5) * 58,
+        vy: -34 - Math.random() * 52,
+        life: 0.34,
+        maxLife: 0.34,
+        size: 2.3,
+        color: "#ff4733",
+      });
+    }
+
+    if (a.timer <= 0) {
+      if (a.state === "cool") {
+        a.state = "warning";
+        a.timer = ANODE_WARN_TIME;
+      } else if (a.state === "warning") {
+        a.state = "overheat";
+        a.timer = ANODE_OVERHEAT_TIME;
+        if (state === "playing") {
+          playTone(125, 0.16, "sawtooth", 0.024, 80);
+        }
+      } else {
+        a.state = "cool";
+        a.timer = ANODE_COOL_TIME;
+      }
+    }
+  }
+}
+
+function damagePlayer(sourceX, amount = 1) {
+  if (player.invulnTimer > 0 || state !== "playing") return;
+  player.hp = Math.max(0, player.hp - amount);
+  player.invulnTimer = 1.2;
+  faultFlash = 0.7;
+  shakeTime = 0.25;
+  shakeIntensity = 6.5;
+  if (healthElement) healthElement.textContent = `${player.hp} / ${player.maxHp}`;
+
+  createBurst(player.x, player.y, "#ff4733", 14, 0.9);
+  playFaultSound();
+
+  // Knockback hop away from overheating anode
+  const knockDir = player.x < sourceX ? -1 : 1;
+  player.vx = knockDir * 280;
+  player.vy = -260;
+  player.grounded = false;
+
+  if (player.hp <= 0) {
+    endGame();
+  }
 }
 
 function updateBarriers(delta) {
@@ -1072,6 +1169,10 @@ function updateGameplay(delta) {
     }
   }
 
+  if (player.invulnTimer > 0) {
+    player.invulnTimer = Math.max(0, player.invulnTimer - delta);
+  }
+
   // Horizontal collision against active synchronized energy barriers
   for (const b of barriers) {
     if (!b.active) continue;
@@ -1215,6 +1316,25 @@ function updateGameplay(delta) {
     width: player.width * 0.8,
     height: player.height * 0.72,
   };
+
+  // Check collision with overheating glass anodes (damage player)
+  if (player.invulnTimer <= 0) {
+    const aPlayerBox = {
+      x: player.x - player.width * 0.36,
+      y: player.y - player.height * 0.36,
+      width: player.width * 0.72,
+      height: player.height * 0.72,
+    };
+    for (const a of anodes) {
+      if (a.state !== "overheat") continue;
+      const heatBox = { x: a.x - 6, y: a.y - 4, width: a.w + 12, height: a.h + 4 };
+      if (intersects(aPlayerBox, heatBox)) {
+        damagePlayer(a.x + a.w / 2, 1);
+        if (state !== "playing") return;
+        break;
+      }
+    }
+  }
 
   for (let i = obstacles.length - 1; i >= 0; i--) {
     const obs = obstacles[i];
@@ -2484,6 +2604,74 @@ function drawBarriers() {
   }
 }
 
+function drawAnodes() {
+  for (const a of anodes) {
+    const ax = a.x + a.shakeX;
+    const cx = ax + a.w / 2;
+    const isWarn = a.state === "warning";
+    const isHot = a.state === "overheat";
+    const blink = 0.55 + 0.45 * Math.sin(a.pulse);
+
+    ctx.save();
+
+    // Heat radiation halo during warning / overheat
+    if (isWarn || isHot) {
+      const r = isHot ? 46 : 30;
+      const halo = ctx.createRadialGradient(cx, a.y + a.h * 0.45, 4, cx, a.y + a.h * 0.45, r);
+      halo.addColorStop(0, isHot ? `rgba(255, 72, 42, ${0.58 * blink})` : `rgba(255, 168, 48, ${0.32 * blink})`);
+      halo.addColorStop(1, "rgba(255, 40, 16, 0)");
+      ctx.fillStyle = halo;
+      ctx.fillRect(cx - r, a.y - r * 0.5, r * 2, a.h + r);
+    }
+
+    // Glass anode cylinder
+    const glassGrad = ctx.createLinearGradient(ax, 0, ax + a.w, 0);
+    if (isHot) {
+      glassGrad.addColorStop(0, "#701812");
+      glassGrad.addColorStop(0.5, "#ff5c38");
+      glassGrad.addColorStop(1, "#5c120d");
+    } else if (isWarn) {
+      glassGrad.addColorStop(0, "#4a2a12");
+      glassGrad.addColorStop(0.5, `rgba(255, 164, 52, ${0.65 + 0.35 * blink})`);
+      glassGrad.addColorStop(1, "#3b2010");
+    } else {
+      glassGrad.addColorStop(0, "#1c1816");
+      glassGrad.addColorStop(0.5, "#3a3028");
+      glassGrad.addColorStop(1, "#161311");
+    }
+    ctx.fillStyle = glassGrad;
+    drawRoundedRect(ctx, ax, a.y, a.w, a.h, 6);
+    ctx.fill();
+
+    // Inner incandescent anode rod
+    ctx.fillStyle = isHot ? "#fff2d1" : isWarn ? "#ffd085" : "rgba(255, 180, 96, 0.32)";
+    ctx.fillRect(cx - 2.5, a.y + 8, 5, a.h - 16);
+
+    // Specular highlight & glass rim
+    ctx.fillStyle = "rgba(255, 250, 240, 0.25)";
+    ctx.fillRect(ax + 4, a.y + 6, 3, a.h - 12);
+    ctx.strokeStyle = isHot ? "#ff9275" : isWarn ? "#ffca7a" : "rgba(255, 218, 168, 0.28)";
+    ctx.lineWidth = 1.2;
+    drawRoundedRect(ctx, ax, a.y, a.w, a.h, 6);
+    ctx.stroke();
+
+    // Brass base & crown cap
+    ctx.fillStyle = "#b88644";
+    ctx.fillRect(ax - 2, a.y, a.w + 4, 6);
+    ctx.fillRect(ax - 3, a.y + a.h - 7, a.w + 6, 7);
+
+    // Floating warning icon above anode during warning / overheat
+    if (isWarn || isHot) {
+      ctx.font = "900 12px 'Segoe UI', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = isHot ? "#ff684f" : "#ffd278";
+      ctx.fillText(isHot ? "!" : "▲", cx, a.y - 8);
+    }
+
+    ctx.restore();
+  }
+}
+
 function draw() {
   ctx.save();
   if (shakeTime > 0) {
@@ -2530,6 +2718,9 @@ function draw() {
 
   // 9d. Synchronized red / amber / cyan phase barriers
   drawBarriers();
+
+  // 9e. Overheating glass anodes
+  drawAnodes();
 
   // 10. Gameplay entities & particles
   drawCores();
