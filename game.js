@@ -2,6 +2,8 @@ const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
 const scoreElement = document.getElementById("score");
 const bestScoreElement = document.getElementById("bestScore");
+const levelElement = document.getElementById("level");
+const targetElement = document.getElementById("target");
 const overlay = document.getElementById("overlay");
 const overlayLabel = document.getElementById("overlayLabel");
 const overlayTitle = document.getElementById("overlayTitle");
@@ -12,11 +14,12 @@ const soundButton = document.getElementById("soundButton");
 
 const WIDTH = 960;
 const HEIGHT = 540;
-const VICTORY_SCORE = 500;
+const LEVEL_TARGETS = [250, 500];
 const keys = new Set();
 let animationId = 0;
 let state = "ready";
 let score = 0;
+let level = 1;
 let bestScore = Number(localStorage.getItem("neon-dodger-best") || 0);
 let elapsed = 0;
 let spawnTimer = 0;
@@ -55,6 +58,7 @@ function createWaterParticles() {
 
 function resetGame() {
   score = 0;
+  level = 1;
   elapsed = 0;
   spawnTimer = 0;
   coreTimer = 0.8;
@@ -68,6 +72,8 @@ function resetGame() {
   scoreElement.textContent = "0";
   createStars();
   createWaterParticles();
+  levelElement.textContent = "1 / 2";
+  targetElement.textContent = LEVEL_TARGETS[0];
 }
 
 function startGame() {
@@ -92,6 +98,38 @@ function togglePause() {
     state = "playing";
     overlay.classList.add("hidden");
     lastTime = performance.now();
+    animationId = requestAnimationFrame(gameLoop);
+  }
+
+  function completeLevel() {
+    state = "levelcomplete";
+    overlayLabel.textContent = "LEVEL 1 COMPLETE";
+    overlayTitle.textContent = "Sector Clear";
+    overlayText.textContent = `Score ${score}  //  Best ${bestScore}`;
+    startButton.textContent = "Start Level 2";
+    overlay.classList.remove("hidden");
+    playTone(660, 0.2, "triangle");
+  }
+
+  function startNextLevel() {
+    level = 2;
+    elapsed = 0;
+    spawnTimer = 0;
+    coreTimer = 0.8;
+    obstacles = [];
+    cores = [];
+    particles = [];
+    sparks = [];
+    player.x = WIDTH / 2;
+    playerVelocity = 0;
+    keys.clear();
+    levelElement.textContent = "2 / 2";
+    targetElement.textContent = LEVEL_TARGETS[1];
+    state = "playing";
+    overlay.classList.add("hidden");
+    pauseButton.textContent = "Ⅱ";
+    lastTime = performance.now();
+    cancelAnimationFrame(animationId);
     animationId = requestAnimationFrame(gameLoop);
   }
 }
@@ -146,6 +184,7 @@ function playTone(frequency, duration, type = "sine") {
 
 function spawnObstacle() {
   const size = 28 + Math.random() * 42;
+  if (obstacles.length >= 80) obstacles.shift();
   obstacles.push({
     x: Math.random() * (WIDTH - size),
     y: -size,
@@ -159,9 +198,11 @@ function spawnObstacle() {
 
 function spawnCore() {
   const size = 18;
+  if (cores.length >= 16) cores.shift();
   cores.push({
     x: Math.random() * (WIDTH - size * 2) + size,
     y: -size,
+    previousY: -size,
     size,
     speed: 120 + Math.random() * 80,
     phase: Math.random() * Math.PI * 2,
@@ -173,13 +214,61 @@ function intersects(a, b) {
          a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
+function circleIntersectsRect(cx, cy, radius, rect) {
+  const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.width));
+  const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.height));
+  const dx = cx - closestX;
+  const dy = cy - closestY;
+  return dx * dx + dy * dy < radius * radius;
+}
+
+function segmentIntersectsRect(x1, y1, x2, y2, radius, rect) {
+  if (circleIntersectsRect(x1, y1, radius, rect) ||
+      circleIntersectsRect(x2, y2, radius, rect)) return true;
+
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const expanded = {
+    x: rect.x - radius,
+    y: rect.y - radius,
+    width: rect.width + radius * 2,
+    height: rect.height + radius * 2,
+  };
+  let near = 0;
+  let far = 1;
+
+  for (const [start, delta, min, max] of [
+    [x1, dx, expanded.x, expanded.x + expanded.width],
+    [y1, dy, expanded.y, expanded.y + expanded.height],
+  ]) {
+    if (delta === 0) {
+      if (start < min || start > max) return false;
+      continue;
+    }
+    const first = (min - start) / delta;
+    const second = (max - start) / delta;
+    const entry = Math.min(first, second);
+    const exit = Math.max(first, second);
+    near = Math.max(near, entry);
+    far = Math.min(far, exit);
+    if (near > far) return false;
+  }
+  return true;
+}
+
 function coreIntersects(core) {
-  const dx = core.x - player.x;
-  const dy = core.y - player.y;
-  return dx * dx + dy * dy < (core.size + player.width * 0.55) ** 2;
+  const radius = core.size * 0.5 + player.width * 0.34;
+  return segmentIntersectsRect(
+    player.x, player.y,
+    player.x, player.y,
+    radius,
+    { x: core.x - core.size * 0.5, y: core.previousY - core.size * 0.5,
+      width: core.size, height: core.y - core.previousY + core.size }
+  );
 }
 
 function createBurst(x, y, color, count = 12) {
+  if (particles.length + count > 240) particles.splice(0, particles.length + count - 240);
   for (let i = 0; i < count; i++) {
     const angle = Math.random() * Math.PI * 2;
     const speed = Math.random() * 180 + 40;
@@ -196,6 +285,7 @@ function createBurst(x, y, color, count = 12) {
 }
 
 function createSparks(x, y, color, count = 8) {
+  if (sparks.length + count > 160) sparks.splice(0, sparks.length + count - 160);
   for (let i = 0; i < count; i++) {
     const angle = Math.random() * Math.PI * 2;
     const speed = Math.random() * 260 + 100;
@@ -221,6 +311,7 @@ function update(delta) {
   if (keys.has("ArrowRight") || keys.has("d")) direction += 1;
   const targetVelocity = direction * player.speed;
   playerVelocity += (targetVelocity - playerVelocity) * Math.min(1, delta * 12);
+  const previousPlayerX = player.x;
   player.x += playerVelocity * delta;
   player.x = Math.max(player.width / 2 + 16, Math.min(WIDTH - player.width / 2 - 16, player.x));
 
@@ -243,7 +334,8 @@ function update(delta) {
 
   if (spawnTimer <= 0) {
     spawnObstacle();
-    spawnTimer = Math.max(0.24, 0.78 - elapsed * 0.006) * (0.75 + Math.random() * 0.55);
+    const levelSpeed = level === 1 ? 1 : 0.72;
+    spawnTimer = Math.max(0.18, 0.78 - elapsed * 0.008) * levelSpeed * (0.75 + Math.random() * 0.55);
   }
   if (coreTimer <= 0) {
     spawnCore();
@@ -255,6 +347,7 @@ function update(delta) {
     obstacle.rotation += obstacle.spin * delta;
   }
   for (const core of cores) {
+    core.previousY = core.y;
     core.y += core.speed * delta;
     core.phase += delta * 4;
   }
@@ -280,9 +373,12 @@ function update(delta) {
 
   for (let i = obstacles.length - 1; i >= 0; i--) {
     const obstacle = obstacles[i];
-    const box = { x: obstacle.x, y: obstacle.y, width: obstacle.width, height: obstacle.height };
-    const playerBox = { x: player.x - player.width / 2, y: player.y - player.height / 2, width: player.width, height: player.height };
-    if (intersects(playerBox, box)) {
+    const box = { x: obstacle.x + obstacle.width * 0.12,
+                  y: obstacle.y + obstacle.height * 0.12,
+                  width: obstacle.width * 0.76,
+                  height: obstacle.height * 0.76 };
+    if (segmentIntersectsRect(previousPlayerX, player.y, player.x, player.y,
+                              player.width * 0.34, box)) {
       createBurst(player.x, player.y, "#ff4fa3", 24);
       createSparks(player.x, player.y, "#ff9d3b", 22);
       endGame();
@@ -307,7 +403,8 @@ function update(delta) {
 
   score = Math.max(score, Math.floor(elapsed * 10));
   scoreElement.textContent = score;
-  if (score >= VICTORY_SCORE) winGame();
+  if (level === 1 && score >= LEVEL_TARGETS[0]) completeLevel();
+  if (level === 2 && score >= LEVEL_TARGETS[1]) winGame();
 }
 
 function drawBackground() {
@@ -485,6 +582,8 @@ window.addEventListener("keydown", event => {
     togglePause();
   } else if ((key === "r" || key === "Enter") && (state === "gameover" || state === "victory")) {
     startGame();
+  } else if (key === "Enter" && state === "levelcomplete") {
+    startNextLevel();
   } else if (key === "Enter" && state === "ready") {
     startGame();
   } else if (key === "Enter" && state === "paused") {
@@ -501,6 +600,7 @@ window.addEventListener("keyup", event => {
 
 startButton.addEventListener("click", () => {
   if (state === "paused") togglePause();
+  else if (state === "levelcomplete") startNextLevel();
   else startGame();
 });
 pauseButton.addEventListener("click", togglePause);
@@ -527,4 +627,6 @@ document.addEventListener("visibilitychange", () => {
 
 createStars();
 createWaterParticles();
+levelElement.textContent = "1 / 2";
+targetElement.textContent = LEVEL_TARGETS[0];
 draw();
