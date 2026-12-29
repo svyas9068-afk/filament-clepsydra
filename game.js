@@ -54,6 +54,55 @@ let particles = [];
 let embers = [];
 let platforms = [];
 let gates = [];
+let barriers = [];
+let barrierClock = 0;
+const BARRIER_PHASE_DURATION = 2.0; // 3 phases × 2.0s = 6.0s synchronized cycle
+
+function createBarriers() {
+  return [
+    {
+      x: 344,
+      y: 392,
+      w: 14,
+      h: 84,
+      phase: 0,
+      label: "RED",
+      color: "#ff4733",
+      glow: "rgba(255, 71, 51, 0.55)",
+      active: true,
+      warning: false,
+      progress: 0,
+    },
+    {
+      x: 473,
+      y: 224,
+      w: 14,
+      h: 84,
+      phase: 1,
+      label: "AMBER",
+      color: "#ffae33",
+      glow: "rgba(255, 174, 51, 0.55)",
+      active: false,
+      warning: false,
+      progress: 0,
+    },
+    {
+      x: 602,
+      y: 392,
+      w: 14,
+      h: 84,
+      phase: 2,
+      label: "CYAN",
+      color: "#5ce1d6",
+      glow: "rgba(92, 225, 214, 0.55)",
+      active: false,
+      warning: false,
+      progress: 0,
+    },
+  ];
+}
+
+barriers = createBarriers();
 
 function createGates() {
   return [
@@ -544,6 +593,8 @@ function resetGame() {
   embers = [];
   platforms = createPlatforms();
   gates = createGates();
+  barriers = createBarriers();
+  barrierClock = 0;
   clepsydra.level = 72;
   clepsydra.displayLevel = 72;
   clepsydra.flowDir = -1;
@@ -784,6 +835,22 @@ function updateAmbient(delta) {
 
   updateClepsydra(delta);
   updateGates(delta);
+  updateBarriers(delta);
+}
+
+function updateBarriers(delta) {
+  const cycleLength = BARRIER_PHASE_DURATION * 3;
+  barrierClock = (barrierClock + delta) % cycleLength;
+  const activePhase = Math.floor(barrierClock / BARRIER_PHASE_DURATION);
+  const phaseElapsed = barrierClock % BARRIER_PHASE_DURATION;
+  const nextPhase = (activePhase + 1) % 3;
+  const timeLeft = BARRIER_PHASE_DURATION - phaseElapsed;
+
+  for (const b of barriers) {
+    b.active = b.phase === activePhase;
+    b.warning = b.phase === nextPhase && timeLeft <= 0.5;
+    b.progress = b.active ? timeLeft / BARRIER_PHASE_DURATION : 0;
+  }
 }
 
 function updateGates(delta) {
@@ -999,6 +1066,21 @@ function updateGameplay(delta) {
           player.x = g.x - pHalfW;
         } else {
           player.x = g.x + g.w + pHalfW;
+        }
+        player.vx = 0;
+      }
+    }
+  }
+
+  // Horizontal collision against active synchronized energy barriers
+  for (const b of barriers) {
+    if (!b.active) continue;
+    if (pBottom > b.y && pTop < b.y + b.h) {
+      if (player.x + pHalfW > b.x && player.x - pHalfW < b.x + b.w) {
+        if (player.x < b.x + b.w / 2) {
+          player.x = b.x - pHalfW;
+        } else {
+          player.x = b.x + b.w + pHalfW;
         }
         player.vx = 0;
       }
@@ -2345,6 +2427,63 @@ function drawGates() {
   }
 }
 
+function drawBarriers() {
+  for (const b of barriers) {
+    const cx = b.x + b.w / 2;
+    ctx.save();
+
+    // Top & bottom brass emitter sockets
+    ctx.fillStyle = "#26211c";
+    ctx.fillRect(cx - 8, b.y - 4, 16, 6);
+    ctx.fillRect(cx - 8, b.y + b.h - 2, 16, 6);
+    ctx.fillStyle = b.active || b.warning ? b.color : "#5c5346";
+    ctx.fillRect(cx - 5, b.y - 2, 10, 3);
+    ctx.fillRect(cx - 5, b.y + b.h - 1, 10, 3);
+
+    if (b.active) {
+      const hum = 0.85 + 0.15 * Math.sin(ambientTime * 28 + b.phase);
+      // Outer plasma glow
+      ctx.fillStyle = b.glow;
+      ctx.globalAlpha = 0.45 * hum;
+      ctx.fillRect(b.x - 5, b.y + 2, b.w + 10, b.h - 4);
+      ctx.globalAlpha = 1;
+
+      // Solid colored energy curtain
+      ctx.fillStyle = b.color;
+      ctx.globalAlpha = 0.8 * hum;
+      ctx.fillRect(cx - 4, b.y + 2, 8, b.h - 4);
+      ctx.globalAlpha = 1;
+
+      // Bright white-hot core
+      ctx.fillStyle = "#ffffff";
+      ctx.globalAlpha = 0.72 * hum;
+      ctx.fillRect(cx - 1.2, b.y + 2, 2.4, b.h - 4);
+      ctx.globalAlpha = 1;
+
+      // Synchronized phase countdown bar above emitter
+      ctx.fillStyle = "rgba(10, 14, 18, 0.85)";
+      ctx.fillRect(cx - 12, b.y - 11, 24, 3.5);
+      ctx.fillStyle = b.color;
+      ctx.fillRect(cx - 12, b.y - 11, 24 * b.progress, 3.5);
+    } else if (b.warning) {
+      // Flashing dashed telegraph line right before activation
+      const blink = Math.sin(ambientTime * 32) > 0;
+      if (blink) {
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(cx, b.y + 2);
+        ctx.lineTo(cx, b.y + b.h - 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
+    ctx.restore();
+  }
+}
+
 function draw() {
   ctx.save();
   if (shakeTime > 0) {
@@ -2388,6 +2527,9 @@ function draw() {
 
   // 9c. Timed hydraulic gates keyed to clepsydra vessel level
   drawGates();
+
+  // 9d. Synchronized red / amber / cyan phase barriers
+  drawBarriers();
 
   // 10. Gameplay entities & particles
   drawCores();
